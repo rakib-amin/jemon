@@ -34,28 +34,29 @@ async def search(req: SearchRequest, request: Request) -> SearchResponse:
         video_id=req.video_id,
     )
 
-    # Map video_ids → thumbnail_path so the response includes thumbnails without
-    # an N+1 round trip on the client.
+    # Resolve titles and thumbnail availability for every hit in one round trip.
     video_ids = {h.video_id for h in hits}
-    thumbs: dict[str, bool] = {}
+    meta: dict[str, tuple[str, bool]] = {}
     if video_ids:
         sm = get_sessionmaker()
         async with sm() as session:
             result = await session.execute(
-                select(Video.id, Video.thumbnail_path).where(Video.id.in_(video_ids))
+                select(Video.id, Video.filename, Video.thumbnail_path).where(Video.id.in_(video_ids))
             )
-            for vid, thumb in result.all():
-                thumbs[vid] = bool(thumb)
+            for vid, filename, thumb in result.all():
+                meta[vid] = (filename, bool(thumb))
 
     base = str(request.base_url).rstrip("/")
     out_hits = [
         SearchHitOut(
             video_id=h.video_id,
+            video_title=meta.get(h.video_id, ("(unknown)", False))[0],
             segment_index=h.segment_index,
             start=h.start,
             end=h.end,
             score=h.score,
-            thumbnail_url=f"{base}/videos/{h.video_id}/thumbnail" if thumbs.get(h.video_id) else None,
+            thumbnail_url=f"{base}/videos/{h.video_id}/thumbnail"
+                if meta.get(h.video_id, ("", False))[1] else None,
             stream_url=f"{base}/videos/{h.video_id}/stream",
         )
         for h in hits

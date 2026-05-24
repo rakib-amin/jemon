@@ -46,6 +46,7 @@ class SearchRequest(BaseModel):
 
 class SearchHitOut(BaseModel):
     video_id: str
+    video_title: str
     segment_index: int
     start: float
     end: float
@@ -57,6 +58,19 @@ class SearchHitOut(BaseModel):
 class SearchResponse(BaseModel):
     query: str
     hits: list[SearchHitOut]
+
+
+class SegmentOut(BaseModel):
+    video_id: str
+    segment_index: int
+    start: float
+    end: float
+    thumbnail_url: str | None
+
+
+class SegmentListOut(BaseModel):
+    video_id: str
+    segments: list[SegmentOut]
 
 
 class ErrorOut(BaseModel):

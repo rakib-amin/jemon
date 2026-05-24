@@ -20,12 +20,15 @@ data class Video(
     val errorMessage: String?,
     val durationSeconds: Double?,
     val segmentCount: Int,
+    val sizeBytes: Long,
+    val createdAt: String,
     val thumbnailUrl: String?,
     val streamUrl: String,
 )
 
 data class SearchHit(
     val videoId: String,
+    val videoTitle: String,
     val segmentIndex: Int,
     val startMs: Long,
     val endMs: Long,
@@ -37,4 +40,12 @@ data class SearchHit(
 data class SearchResults(
     val query: String,
     val hits: List<SearchHit>,
+)
+
+data class Segment(
+    val videoId: String,
+    val segmentIndex: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val thumbnailUrl: String?,
 )

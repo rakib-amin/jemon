@@ -41,6 +41,7 @@ class VideoRepository(
             hits = resp.hits.map {
                 SearchHit(
                     videoId = it.videoId,
+                    videoTitle = it.videoTitle.ifBlank { it.videoId },
                     segmentIndex = it.segmentIndex,
                     startMs = (it.start * 1000).toLong(),
                     endMs = (it.end * 1000).toLong(),
@@ -50,6 +51,23 @@ class VideoRepository(
                 )
             },
         )
+    }
+
+    suspend fun listSegments(videoId: String): List<Segment> {
+        val resp = api().listSegments(videoId)
+        return resp.segments.map {
+            Segment(
+                videoId = it.videoId,
+                segmentIndex = it.segmentIndex,
+                startMs = (it.start * 1000).toLong(),
+                endMs = (it.end * 1000).toLong(),
+                thumbnailUrl = it.thumbnailUrl,
+            )
+        }
+    }
+
+    suspend fun getVideo(videoId: String): Video {
+        return api().getVideo(videoId).toDomain()
     }
 
     /**
@@ -109,6 +127,8 @@ class VideoRepository(
         errorMessage = errorMessage,
         durationSeconds = durationSeconds,
         segmentCount = segmentCount,
+        sizeBytes = sizeBytes,
+        createdAt = createdAt,
         thumbnailUrl = thumbnailUrl,
         streamUrl = streamUrl,
     )

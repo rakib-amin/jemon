@@ -108,6 +108,34 @@ def test_empty_upsert_is_noop(tmp_path: Path):
     assert store.count() == 0
 
 
+def test_list_segments_returns_in_index_order(tmp_path: Path):
+    store = VectorStore(tmp_path / "chroma", "test")
+    store.upsert_segments(
+        video_id="A",
+        segment_indices=[2, 0, 1],   # intentionally unordered
+        embeddings=[_vec(1), _vec(2), _vec(3)],
+        starts=[4.0, 0.0, 2.0],
+        ends=[6.0, 2.0, 4.0],
+    )
+    store.upsert_segments(
+        video_id="B",
+        segment_indices=[0],
+        embeddings=[_vec(4)],
+        starts=[0.0],
+        ends=[1.0],
+    )
+
+    out = store.list_segments("A")
+    assert [s.segment_index for s in out] == [0, 1, 2]
+    assert all(s.video_id == "A" for s in out)
+    assert all(s.score == 1.0 for s in out)
+
+
+def test_list_segments_empty_for_unknown_video(tmp_path: Path):
+    store = VectorStore(tmp_path / "chroma", "test")
+    assert store.list_segments("nope") == []
+
+
 def test_upsert_validates_lengths(tmp_path: Path):
     store = VectorStore(tmp_path / "chroma", "test")
     with pytest.raises(ValueError):

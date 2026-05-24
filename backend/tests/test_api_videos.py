@@ -152,6 +152,51 @@ async def test_stream_video_bad_range(api_client, tiny_video: Path):
     assert r.status_code == 400
 
 
+async def test_segments_endpoint(api_client, tiny_video: Path):
+    with tiny_video.open("rb") as f:
+        r = await api_client.post(
+            "/videos",
+            files={"file": (tiny_video.name, f.read(), "video/mp4")},
+        )
+    video_id = r.json()["video_id"]
+    from jemon.services import get_job_queue
+    await get_job_queue().wait_idle(timeout=60)
+
+    r = await api_client.get(f"/videos/{video_id}/segments")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["video_id"] == video_id
+    assert isinstance(body["segments"], list)
+    assert len(body["segments"]) >= 1
+    s0 = body["segments"][0]
+    # Segments are ordered by segment_index ascending.
+    indices = [s["segment_index"] for s in body["segments"]]
+    assert indices == sorted(indices)
+    assert s0["start"] >= 0
+    assert s0["end"] > s0["start"]
+
+
+async def test_segments_endpoint_404(api_client):
+    r = await api_client.get("/videos/no-such-video/segments")
+    assert r.status_code == 404
+
+
+async def test_search_response_includes_video_title(api_client, tiny_video: Path):
+    with tiny_video.open("rb") as f:
+        r = await api_client.post(
+            "/videos",
+            files={"file": ("my-cool-video.mp4", f.read(), "video/mp4")},
+        )
+    from jemon.services import get_job_queue
+    await get_job_queue().wait_idle(timeout=60)
+
+    r = await api_client.post("/search", json={"query": "x", "top_k": 5})
+    hits = r.json()["hits"]
+    assert hits
+    assert all("video_title" in h for h in hits)
+    assert any(h["video_title"] == "my-cool-video.mp4" for h in hits)
+
+
 async def test_thumbnail_endpoint(api_client, tiny_video: Path):
     with tiny_video.open("rb") as f:
         r = await api_client.post(

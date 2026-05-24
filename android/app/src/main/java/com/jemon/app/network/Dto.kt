@@ -45,12 +45,28 @@ data class SearchRequestDto(
 @Serializable
 data class SearchHitDto(
     @SerialName("video_id") val videoId: String,
+    @SerialName("video_title") val videoTitle: String = "",
     @SerialName("segment_index") val segmentIndex: Int,
     val start: Double,
     val end: Double,
     val score: Double,
     @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
     @SerialName("stream_url") val streamUrl: String,
+)
+
+@Serializable
+data class SegmentDto(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("segment_index") val segmentIndex: Int,
+    val start: Double,
+    val end: Double,
+    @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
+)
+
+@Serializable
+data class SegmentListDto(
+    @SerialName("video_id") val videoId: String,
+    val segments: List<SegmentDto>,
 )
 
 @Serializable

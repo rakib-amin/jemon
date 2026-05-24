@@ -1,70 +1,102 @@
 package com.jemon.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import com.jemon.app.data.JobStatus
 import com.jemon.app.data.SearchHit
+import com.jemon.app.data.Video
 import com.jemon.app.data.VideoRepository
+import com.jemon.app.ui.components.EmptyLibrary
+import com.jemon.app.ui.components.InlineErrorBanner
+import com.jemon.app.ui.components.MomentResultRow
+import com.jemon.app.ui.components.MomentResultRowSkeleton
+import com.jemon.app.ui.components.SectionHeader
+import com.jemon.app.ui.components.ServerUnreachableScreen
+import com.jemon.app.ui.components.VideoLibraryCard
+import com.jemon.app.ui.components.VideoLibraryCardSkeleton
+import com.jemon.app.ui.theme.JemonTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     repository: VideoRepository,
-    onUploadClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onVideoClick: (Video) -> Unit,
     onHitClick: (SearchHit) -> Unit,
     vm: HomeViewModel = viewModel(factory = HomeViewModel.factory(repository)),
 ) {
-    val state by vm.state.collectAsState()
-    var query by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    val ui by vm.state.collectAsState()
+    val sp = JemonTheme.spacing
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val listState = rememberLazyListState()
+    val library = ui.library
 
-    LaunchedEffect(Unit) { vm.refreshVideos() }
+    // FAB hides while user scrolls down.
+    val fabVisible by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 || listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
+    var showUploadSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { vm.refreshLibrary() }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            LargeTopAppBar(
                 title = { Text("Jemon") },
+                scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = onSettingsClick) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
@@ -73,139 +105,222 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onUploadClick) {
-                Icon(Icons.Filled.Upload, contentDescription = "Upload")
+            AnimatedVisibility(
+                visible = fabVisible,
+                enter = fadeIn(tween(JemonTheme.motion.fabHideMs)),
+                exit = fadeOut(tween(JemonTheme.motion.fabHideMs)),
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { showUploadSheet = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Upload") },
+                )
             }
         },
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
+                .padding(padding),
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search moments…") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
+            SearchSurface(
+                searchActive = ui.searchActive,
+                searchState = ui.search,
+                onActiveChange = vm::setSearchActive,
+                onSearch = vm::search,
+                onHitClick = onHitClick,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
-            Row {
-                androidx.compose.material3.TextButton(onClick = {
-                    if (query.isNotBlank()) vm.search(query)
-                }) { Text("Search") }
-                Spacer(Modifier.size(16.dp))
-                androidx.compose.material3.TextButton(onClick = { vm.refreshVideos() }) {
-                    Text("Refresh")
-                }
-            }
 
-            when (val s = state) {
-                is HomeUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+            when (library) {
+                is LibraryState.Loading -> LibrarySkeleton()
+                is LibraryState.Error -> {
+                    Spacer(Modifier.height(sp.md))
+                    ServerUnreachableScreen(
+                        detail = library.message,
+                        onRetry = vm::refreshLibrary,
+                        onSettings = onSettingsClick,
+                    )
                 }
-                is HomeUiState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Error: ${s.message}", color = MaterialTheme.colorScheme.error)
-                }
-                is HomeUiState.Loaded -> {
-                    if (s.hits.isNotEmpty()) {
-                        Text("Results for \"${s.lastQuery}\"", fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(8.dp))
-                        HitsList(hits = s.hits, onHitClick = onHitClick)
+                is LibraryState.Loaded -> {
+                    if (library.videos.isEmpty()) {
+                        EmptyLibrary(onUpload = { showUploadSheet = true })
                     } else {
-                        Text("Library", fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(8.dp))
-                        VideoList(videos = s.videos)
+                        LibraryList(
+                            videos = library.videos,
+                            onVideoClick = onVideoClick,
+                            listState = listState,
+                        )
                     }
                 }
             }
         }
+
+        if (showUploadSheet) {
+            UploadSheet(
+                repository = repository,
+                onDismiss = {
+                    showUploadSheet = false
+                    vm.refreshLibrary()
+                },
+                onSearchNow = {
+                    showUploadSheet = false
+                    vm.refreshLibrary()
+                    vm.setSearchActive(true)
+                },
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HitsList(hits: List<SearchHit>, onHitClick: (SearchHit) -> Unit) {
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 4.dp),
+private fun SearchSurface(
+    searchActive: Boolean,
+    searchState: SearchState,
+    onActiveChange: (Boolean) -> Unit,
+    onSearch: (String) -> Unit,
+    onHitClick: (SearchHit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sp = JemonTheme.spacing
+    var query by remember { mutableStateOf("") }
+
+    DockedSearchBar(
+        query = query,
+        onQueryChange = { query = it },
+        onSearch = {
+            onSearch(query.trim())
+        },
+        active = searchActive,
+        onActiveChange = onActiveChange,
+        modifier = modifier.padding(horizontal = sp.md, vertical = sp.sm),
+        placeholder = { Text("Search your videos…") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = {
+                    query = ""
+                    onActiveChange(false)
+                }) {
+                    Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                }
+            }
+        },
     ) {
-        items(hits, key = { "${it.videoId}:${it.segmentIndex}" }) { hit ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onHitClick(hit) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (hit.thumbnailUrl != null) {
-                        AsyncImage(
-                            model = hit.thumbnailUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                        )
-                        Spacer(Modifier.size(12.dp))
-                    }
-                    Column {
-                        Text(
-                            "Segment ${hit.segmentIndex} · ${formatTime(hit.startMs)}–${formatTime(hit.endMs)}",
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text("Score ${"%.3f".format(hit.score)}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
+        SearchResultsContent(state = searchState, onHitClick = onHitClick)
     }
 }
 
 @Composable
-private fun VideoList(videos: List<com.jemon.app.data.Video>) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(videos, key = { it.id }) { v ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+private fun SearchResultsContent(
+    state: SearchState,
+    onHitClick: (SearchHit) -> Unit,
+) {
+    val sp = JemonTheme.spacing
+    when (state) {
+        SearchState.Idle -> {
+            Text(
+                "Try \"dog catching a ball\"",
+                modifier = Modifier.padding(sp.md),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SearchState.Loading -> {
+            LazyColumn(contentPadding = PaddingValues(vertical = sp.sm)) {
+                items(5) { MomentResultRowSkeleton() }
+            }
+        }
+        is SearchState.Error -> {
+            InlineErrorBanner(
+                message = "Search failed: ${state.message}",
+                modifier = Modifier.padding(sp.md),
+            )
+        }
+        is SearchState.Loaded -> {
+            if (state.hits.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(sp.lg),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (v.thumbnailUrl != null) {
-                        AsyncImage(
-                            model = v.thumbnailUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                        )
-                        Spacer(Modifier.size(12.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(v.filename, fontWeight = FontWeight.Medium)
-                        Text(
-                            "${statusLabel(v.status)} · ${v.segmentCount} segments",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (v.errorMessage != null) {
-                            Text(v.errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "No moments found for \"${state.query}\". Try rephrasing.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyColumn(contentPadding = PaddingValues(vertical = sp.sm)) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = sp.md, vertical = sp.sm)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${state.hits.size} moments",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "${state.elapsedMs} ms",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
+                    items(state.hits, key = { "${it.videoId}:${it.segmentIndex}" }) { hit ->
+                        MomentResultRow(hit = hit, onClick = { onHitClick(hit) })
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(start = sp.md + 80.dp + sp.md),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private fun statusLabel(s: JobStatus): String = when (s) {
-    JobStatus.PENDING -> "Pending"
-    JobStatus.PROCESSING -> "Indexing…"
-    JobStatus.READY -> "Ready"
-    JobStatus.FAILED -> "Failed"
-    JobStatus.UNKNOWN -> "Unknown"
+@Composable
+private fun LibraryList(
+    videos: List<Video>,
+    onVideoClick: (Video) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+) {
+    val sp = JemonTheme.spacing
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = sp.md, vertical = sp.sm),
+        verticalArrangement = Arrangement.spacedBy(sp.sm),
+    ) {
+        item {
+            SectionHeader("Library", count = videos.size)
+        }
+        items(videos, key = { it.id }) { v ->
+            VideoLibraryCard(video = v, onClick = { onVideoClick(v) })
+        }
+        item { Spacer(Modifier.height(sp.xxl)) }   // FAB clearance
+    }
 }
 
-internal fun formatTime(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val m = totalSeconds / 60
-    val s = totalSeconds % 60
-    return "%d:%02d".format(m, s)
+@Composable
+private fun LibrarySkeleton() {
+    val sp = JemonTheme.spacing
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = sp.md, vertical = sp.sm),
+        verticalArrangement = Arrangement.spacedBy(sp.sm),
+    ) {
+        items(3) { VideoLibraryCardSkeleton() }
+    }
 }

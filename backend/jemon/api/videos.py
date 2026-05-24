@@ -13,7 +13,7 @@ from sqlalchemy import select
 from ..config import get_settings
 from ..db import JobStatus, Video, get_sessionmaker
 from ..errors import StorageError
-from ..schemas import UploadResponse, VideoOut
+from ..schemas import SegmentListOut, SegmentOut, UploadResponse, VideoOut
 from ..services import get_context, get_job_queue
 from ..storage import get_uploads_storage
 
@@ -172,6 +172,32 @@ async def delete_video(video_id: str) -> None:
         await session.delete(video)
         await session.commit()
     _ = settings  # keep linter happy
+
+
+@router.get("/{video_id}/segments", response_model=SegmentListOut)
+async def list_segments(video_id: str, request: Request) -> SegmentListOut:
+    """List every indexed segment for a video, ordered by index."""
+    sm = get_sessionmaker()
+    async with sm() as session:
+        video = await session.get(Video, video_id)
+    if video is None:
+        raise HTTPException(status_code=404, detail="Video not found")
+
+    base = str(request.base_url).rstrip("/")
+    thumb_url = f"{base}/videos/{video.id}/thumbnail" if video.thumbnail_path else None
+
+    raw = get_context().vector_store.list_segments(video_id)
+    segments = [
+        SegmentOut(
+            video_id=s.video_id,
+            segment_index=s.segment_index,
+            start=s.start,
+            end=s.end,
+            thumbnail_url=thumb_url,
+        )
+        for s in raw
+    ]
+    return SegmentListOut(video_id=video_id, segments=segments)
 
 
 @router.get("/{video_id}/thumbnail")

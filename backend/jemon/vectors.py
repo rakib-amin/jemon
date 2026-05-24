@@ -115,3 +115,29 @@ class VectorStore:
         self._collection = self._client.get_or_create_collection(
             name=name, metadata={"hnsw:space": "cosine"}
         )
+
+    def list_segments(self, video_id: str) -> list[SearchHit]:
+        """Return all segments for a video, ordered by segment_index.
+
+        Score is 1.0 for every row — this isn't a search, just a listing.
+        """
+        res = self._collection.get(
+            where={"video_id": video_id},
+            include=["metadatas"],
+        )
+        metadatas = res.get("metadatas") or []
+        hits: list[SearchHit] = []
+        for meta in metadatas:
+            if not meta:
+                continue
+            hits.append(
+                SearchHit(
+                    video_id=str(meta["video_id"]),
+                    segment_index=int(meta["segment_index"]),
+                    start=float(meta["start"]),
+                    end=float(meta["end"]),
+                    score=1.0,
+                )
+            )
+        hits.sort(key=lambda h: h.segment_index)
+        return hits
