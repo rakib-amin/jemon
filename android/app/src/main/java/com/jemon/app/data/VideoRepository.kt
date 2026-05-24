@@ -1,0 +1,124 @@
+package com.jemon.app.data
+
+import android.content.ContentResolver
+import android.net.Uri
+import com.jemon.app.network.ApiClientFactory
+import com.jemon.app.network.JemonApi
+import com.jemon.app.network.SearchRequestDto
+import com.jemon.app.network.VideoDto
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
+import java.io.FileOutputStream
+
+class VideoRepository(
+    private val settingsStore: SettingsStore,
+    private val apiFactory: ApiClientFactory,
+    private val contentResolver: ContentResolver,
+    private val pollIntervalMs: Long = 2_000,
+) {
+
+    private suspend fun api(): JemonApi {
+        val base = settingsStore.baseUrl.first()
+        return apiFactory.build(base)
+    }
+
+    suspend fun health() = api().health()
+
+    suspend fun listVideos(): List<Video> = api().listVideos().map { it.toDomain() }
+
+    suspend fun deleteVideo(id: String) = api().deleteVideo(id)
+
+    suspend fun search(query: String, topK: Int = 10, videoId: String? = null): SearchResults {
+        val resp = api().search(SearchRequestDto(query = query, topK = topK, videoId = videoId))
+        return SearchResults(
+            query = resp.query,
+            hits = resp.hits.map {
+                SearchHit(
+                    videoId = it.videoId,
+                    segmentIndex = it.segmentIndex,
+                    startMs = (it.start * 1000).toLong(),
+                    endMs = (it.end * 1000).toLong(),
+                    score = it.score,
+                    thumbnailUrl = it.thumbnailUrl,
+                    streamUrl = it.streamUrl,
+                )
+            },
+        )
+    }
+
+    /**
+     * Upload a local video (via content URI) and emit progress updates until indexing
+     * finishes or fails.
+     */
+    fun upload(uri: Uri, displayName: String, mimeType: String): Flow<UploadProgress> = flow {
+        emit(UploadProgress.Preparing)
+        val temp = File.createTempFile("upload_", "_${displayName.takeLast(40)}")
+        try {
+            contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "Could not open input stream for $uri" }
+                FileOutputStream(temp).use { output -> input.copyTo(output) }
+            }
+
+            emit(UploadProgress.Uploading)
+            val media = mimeType.toMediaTypeOrNull() ?: "video/mp4".toMediaTypeOrNull()
+            val part = MultipartBody.Part.createFormData(
+                name = "file",
+                filename = displayName,
+                body = temp.asRequestBody(media),
+            )
+            val resp = api().upload(part)
+            emit(UploadProgress.Queued(resp.videoId))
+
+            // Poll job status until it leaves PROCESSING/PENDING.
+            while (true) {
+                val status = api().jobStatus(resp.videoId)
+                when (JobStatus.fromWire(status.status)) {
+                    JobStatus.PENDING, JobStatus.PROCESSING -> {
+                        emit(UploadProgress.Indexing(resp.videoId))
+                        delay(pollIntervalMs)
+                    }
+                    JobStatus.READY -> {
+                        emit(UploadProgress.Ready(resp.videoId, status.segmentCount))
+                        return@flow
+                    }
+                    JobStatus.FAILED -> {
+                        emit(UploadProgress.Failed(resp.videoId, status.errorMessage ?: "Unknown error"))
+                        return@flow
+                    }
+                    JobStatus.UNKNOWN -> {
+                        emit(UploadProgress.Failed(resp.videoId, "Unknown server status: ${status.status}"))
+                        return@flow
+                    }
+                }
+            }
+        } finally {
+            runCatching { temp.delete() }
+        }
+    }
+
+    private fun VideoDto.toDomain(): Video = Video(
+        id = id,
+        filename = filename,
+        status = JobStatus.fromWire(status),
+        errorMessage = errorMessage,
+        durationSeconds = durationSeconds,
+        segmentCount = segmentCount,
+        thumbnailUrl = thumbnailUrl,
+        streamUrl = streamUrl,
+    )
+}
+
+sealed interface UploadProgress {
+    data object Preparing : UploadProgress
+    data object Uploading : UploadProgress
+    data class Queued(val videoId: String) : UploadProgress
+    data class Indexing(val videoId: String) : UploadProgress
+    data class Ready(val videoId: String, val segmentCount: Int) : UploadProgress
+    data class Failed(val videoId: String, val message: String) : UploadProgress
+}

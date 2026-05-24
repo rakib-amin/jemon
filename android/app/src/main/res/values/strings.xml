@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Jemon</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_upload">Upload</string>
+    <string name="hint_search">Search moments…</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_processing">Indexing…</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_failed">Failed</string>
+    <string name="server_url">Server URL</string>
+    <string name="server_url_hint">http://10.0.2.2:8000</string>
+    <string name="save">Save</string>
+</resources>

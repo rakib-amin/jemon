@@ -216,3 +216,32 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Jemon
+backend/data/
+backend/.coverage
+backend/htmlcov/
+*.db
+*.db-journal
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.cxx/
+android/*.iml
+android/.idea/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Ruff cache
+.ruff_cache/
+
+# pytest
+.pytest_cache/

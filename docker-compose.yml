@@ -1,0 +1,25 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: jemon-api:latest
+    container_name: jemon-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - jemon_data:/data
+    environment:
+      JEMON_DATA_DIR: /data
+      JEMON_API_HOST: 0.0.0.0
+      JEMON_API_PORT: "8000"
+      # Switch to "clip" once you've installed the optional deps in the image.
+      JEMON_EMBEDDER_BACKEND: fake
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  jemon_data:
