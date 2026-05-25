@@ -66,6 +66,7 @@ fun VideoDetailScreen(
     onBack: () -> Unit,
     onPlaySegment: (Segment, Video) -> Unit,
     onPlayFromStart: (Video) -> Unit,
+    onCompareSegment: (Segment) -> Unit,
     onDeleted: () -> Unit,
     vm: VideoDetailViewModel = viewModel(
         factory = VideoDetailViewModel.factory(repository, videoId),
@@ -123,6 +124,7 @@ fun VideoDetailScreen(
                 video = s.video,
                 segments = s.segments,
                 onPlaySegment = { onPlaySegment(it, s.video) },
+                onCompareSegment = onCompareSegment,
                 onPlayFromStart = { onPlayFromStart(s.video) },
                 contentPadding = padding,
             )
@@ -169,6 +171,7 @@ private fun LoadedDetail(
     video: Video,
     segments: List<Segment>,
     onPlaySegment: (Segment) -> Unit,
+    onCompareSegment: (Segment) -> Unit,
     onPlayFromStart: () -> Unit,
     contentPadding: PaddingValues,
 ) {
@@ -199,7 +202,11 @@ private fun LoadedDetail(
             }
         } else {
             items(segments, key = { it.segmentIndex }) { segment ->
-                SegmentRow(segment = segment, onClick = { onPlaySegment(segment) })
+                SegmentRow(
+                    segment = segment,
+                    onClick = { onPlaySegment(segment) },
+                    onCompare = { onCompareSegment(segment) },
+                )
                 HorizontalDivider(
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outline,

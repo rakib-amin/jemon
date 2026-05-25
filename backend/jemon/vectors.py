@@ -108,6 +108,32 @@ class VectorStore:
             )
         return hits
 
+    def get_embeddings(self, ids: Sequence[str]) -> np.ndarray:
+        """Fetch stored vectors for the given ids, preserving input order.
+
+        Returns shape (len(ids), dim). Missing ids become zero rows so the
+        caller can detect them via L2 norm. Returns shape (0, 0) when `ids`
+        is empty.
+        """
+        if not ids:
+            return np.zeros((0, 0), dtype=np.float32)
+        res = self._collection.get(ids=list(ids), include=["embeddings"])
+        # Chroma returns embeddings as a numpy array; cannot use `or []`
+        # because numpy refuses truthiness on multi-element arrays.
+        got_ids = res.get("ids")
+        got_embs = res.get("embeddings")
+        if got_ids is None or got_embs is None or len(got_ids) == 0:
+            return np.zeros((len(ids), 0), dtype=np.float32)
+        by_id: dict[str, np.ndarray] = {
+            gid: np.asarray(emb, dtype=np.float32) for gid, emb in zip(got_ids, got_embs)
+        }
+        dim = next(iter(by_id.values())).shape[0]
+        out = np.zeros((len(ids), dim), dtype=np.float32)
+        for i, qid in enumerate(ids):
+            if qid in by_id:
+                out[i] = by_id[qid]
+        return out
+
     def reset(self) -> None:
         """Drop everything in the collection. Test-only."""
         name = self._collection.name

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,6 +75,7 @@ fun MomentResultRow(
 fun SegmentRow(
     segment: Segment,
     onClick: () -> Unit,
+    onCompare: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val sp = JemonTheme.spacing
@@ -100,6 +103,17 @@ fun SegmentRow(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+        if (onCompare != null) {
+            // IconButton's own clickable wins over the outer row click, so
+            // tapping the icon launches compare while tapping elsewhere plays.
+            IconButton(onClick = onCompare) {
+                Icon(
+                    Icons.Filled.CompareArrows,
+                    contentDescription = "Find similar moments to this segment",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Icon(
             Icons.Filled.PlayCircle,

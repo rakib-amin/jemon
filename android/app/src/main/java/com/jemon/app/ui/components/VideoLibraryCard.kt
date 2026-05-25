@@ -1,6 +1,7 @@
 package com.jemon.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,13 +47,14 @@ fun VideoLibraryCard(
     val scheme = MaterialTheme.colorScheme
     val showProgress = video.status == JobStatus.PROCESSING || video.status == JobStatus.PENDING
 
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = "${video.filename}, ${video.status.name.lowercase()}" },
         shape = MaterialTheme.shapes.medium,
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
     ) {
         Column {
             Row(
@@ -61,7 +64,7 @@ fun VideoLibraryCard(
                 ThumbnailBox(
                     url = video.thumbnailUrl,
                     contentDescription = "${video.filename} thumbnail",
-                    widthDp = 96,
+                    widthDp = 104,
                     heightDp = 72,
                 )
                 Spacer(Modifier.width(sp.md))
@@ -87,10 +90,9 @@ fun VideoLibraryCard(
             }
             if (showProgress) {
                 LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     color = scheme.primary,
-                    trackColor = scheme.surfaceVariant,
+                    trackColor = scheme.surfaceContainerHighest,
                 )
             }
         }
@@ -106,22 +108,24 @@ internal fun ThumbnailBox(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val thumbShape = RoundedCornerShape(12.dp)
     val box = Modifier
         .size(width = widthDp.dp, height = heightDp.dp)
-        .clip(MaterialTheme.shapes.small)
+        .clip(thumbShape)
+        .border(width = 0.5.dp, color = scheme.outlineVariant, shape = thumbShape)
 
     if (url == null) {
         Box(
             modifier = box
-                .background(scheme.surfaceVariant)
+                .background(scheme.surfaceContainerHigh)
                 .then(modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Filled.VideoFile,
                 contentDescription = contentDescription,
-                tint = scheme.outline,
-                modifier = Modifier.size(20.dp),
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
             )
         }
     } else {
@@ -135,14 +139,14 @@ internal fun ThumbnailBox(
             },
             error = {
                 Box(
-                    modifier = Modifier.fillMaxSize().background(scheme.surfaceVariant),
+                    modifier = Modifier.fillMaxSize().background(scheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.VideoFile,
                         contentDescription = contentDescription,
-                        tint = scheme.outline,
-                        modifier = Modifier.size(20.dp),
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             },

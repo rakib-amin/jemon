@@ -81,3 +81,40 @@ data class HealthDto(
     val embedder: String,
     @SerialName("vector_count") val vectorCount: Int,
 )
+
+// ── Query-by-clip / side-by-side comparison ──────────────────────────────
+
+@Serializable
+data class SearchByClipRequestDto(
+    @SerialName("video_id") val videoId: String,
+    val start: Double,
+    val end: Double,
+    @SerialName("top_k") val topK: Int = 10,
+)
+
+@Serializable
+data class SearchByClipResponseDto(
+    @SerialName("query_video_id") val queryVideoId: String,
+    @SerialName("query_start") val queryStart: Double,
+    @SerialName("query_end") val queryEnd: Double,
+    @SerialName("clip_hits") val clipHits: List<SearchHitDto>,
+    @SerialName("vjepa_hits") val vjepaHits: List<SearchHitDto>,
+    @SerialName("vjepa_available") val vjepaAvailable: Boolean,
+)
+
+@Serializable
+data class JudgementRequestDto(
+    @SerialName("query_video_id") val queryVideoId: String,
+    @SerialName("query_start") val queryStart: Double,
+    @SerialName("query_end") val queryEnd: Double,
+    val winner: String,
+    @SerialName("shown_clip_hits") val shownClipHits: List<String>,
+    @SerialName("shown_vjepa_hits") val shownVjepaHits: List<String>,
+    val note: String? = null,
+)
+
+@Serializable
+data class JudgementResponseDto(
+    val recorded: Boolean,
+    @SerialName("judgement_count") val judgementCount: Int,
+)

@@ -136,6 +136,44 @@ def test_list_segments_empty_for_unknown_video(tmp_path: Path):
     assert store.list_segments("nope") == []
 
 
+def test_get_embeddings_preserves_input_order(tmp_path: Path):
+    store = VectorStore(tmp_path / "chroma", "test")
+    v0, v1, v2 = _vec(10), _vec(20), _vec(30)
+    store.upsert_segments(
+        video_id="A",
+        segment_indices=[0, 1, 2],
+        embeddings=[v0, v1, v2],
+        starts=[0.0, 1.0, 2.0],
+        ends=[1.0, 2.0, 3.0],
+    )
+
+    # Request in reverse order; result rows should match.
+    out = store.get_embeddings(["A:2", "A:0", "A:1"])
+    assert out.shape == (3, 64)
+    assert np.allclose(out[0], v2)
+    assert np.allclose(out[1], v0)
+    assert np.allclose(out[2], v1)
+
+
+def test_get_embeddings_missing_ids_become_zero_rows(tmp_path: Path):
+    store = VectorStore(tmp_path / "chroma", "test")
+    v0 = _vec(7)
+    store.upsert_segments(
+        video_id="A", segment_indices=[0], embeddings=[v0], starts=[0.0], ends=[1.0]
+    )
+
+    out = store.get_embeddings(["A:0", "A:missing"])
+    assert out.shape == (2, 64)
+    assert np.allclose(out[0], v0)
+    assert float(np.linalg.norm(out[1])) == 0.0
+
+
+def test_get_embeddings_empty_input(tmp_path: Path):
+    store = VectorStore(tmp_path / "chroma", "test")
+    out = store.get_embeddings([])
+    assert out.shape == (0, 0)
+
+
 def test_upsert_validates_lengths(tmp_path: Path):
     store = VectorStore(tmp_path / "chroma", "test")
     with pytest.raises(ValueError):

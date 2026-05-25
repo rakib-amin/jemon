@@ -98,6 +98,72 @@ def test_index_video_embedder_failure_is_non_fatal(tiny_video: Path, tmp_path: P
     assert store.count() == result.segment_count
 
 
+def test_index_video_writes_to_both_stores_when_rerank_enabled(tiny_video: Path, tmp_path: Path):
+    """With a rerank embedder + store, both primary and rerank collections fill up."""
+    settings = get_settings()
+    primary_emb = FakeEmbedder()
+    # Use a different dim for the rerank embedder so a leaked store would crash
+    # — proves the two collections are independent.
+    rerank_emb = FakeEmbedder(dim=32)
+
+    primary_store = VectorStore(tmp_path / "chroma_primary", "moments")
+    rerank_store = VectorStore(tmp_path / "chroma_rerank", "moments_rerank")
+
+    result = index_video(
+        video_id="vid-dual",
+        video_path=tiny_video,
+        settings=settings,
+        embedder=primary_emb,
+        vector_store=primary_store,
+        thumbnails_dir=tmp_path / "thumbs",
+        rerank_embedder=rerank_emb,
+        rerank_vector_store=rerank_store,
+    )
+
+    assert result.segment_count >= 1
+    assert primary_store.count() == result.segment_count
+    assert rerank_store.count() == result.segment_count
+
+    # IDs are consistent across stores so the reranker can join them.
+    rerank_vecs = rerank_store.get_embeddings([f"vid-dual:{i}" for i in range(result.segment_count)])
+    assert rerank_vecs.shape == (result.segment_count, 32)
+
+
+def test_index_video_rerank_failure_doesnt_block_primary(tiny_video: Path, tmp_path: Path):
+    """If rerank embedder raises on a segment, primary still records that segment."""
+    from jemon.errors import EmbedderError
+
+    settings = get_settings()
+    primary_emb = FakeEmbedder()
+
+    class AlwaysFailRerank:
+        dim = 32
+
+        def embed_text(self, text: str):
+            raise EmbedderError("text not supported")
+
+        def embed_frames(self, frames):
+            raise EmbedderError("simulated rerank failure")
+
+    primary_store = VectorStore(tmp_path / "p", "moments")
+    rerank_store = VectorStore(tmp_path / "r", "moments_rerank")
+
+    result = index_video(
+        video_id="vid-rfail",
+        video_path=tiny_video,
+        settings=settings,
+        embedder=primary_emb,
+        vector_store=primary_store,
+        thumbnails_dir=tmp_path / "t",
+        rerank_embedder=AlwaysFailRerank(),
+        rerank_vector_store=rerank_store,
+    )
+
+    assert result.segment_count >= 1
+    assert primary_store.count() == result.segment_count
+    assert rerank_store.count() == 0  # nothing made it through rerank embedding
+
+
 def test_search_returns_segment_from_indexed_video(tiny_video: Path, tmp_path: Path):
     """Embed video frames, then search with a vector close to a known segment's vector."""
     settings = get_settings()

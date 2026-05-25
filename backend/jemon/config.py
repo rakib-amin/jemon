@@ -52,6 +52,34 @@ class Settings(BaseSettings):
     vector_collection: str = "moments"
     """Name of the Chroma collection."""
 
+    rerank_backend: Literal["none", "vjepa", "fake"] = "none"
+    """Optional secondary embedder used to rerank primary hits.
+
+    'none' disables rerank entirely. 'vjepa' adds Meta V-JEPA cohesion rerank:
+    primary retriever (e.g. CLIP) fetches an over-sized candidate set, then
+    V-JEPA re-scores by mutual visual similarity. 'fake' is a deterministic
+    stand-in used only by the test suite.
+    """
+
+    vjepa_model_name: str = "facebook/vjepa2-vitl-fpc16-256"
+    """HuggingFace model identifier for the V-JEPA reranker (fpc16 expects 16 frames)."""
+
+    rerank_collection: str = "moments_rerank"
+    """Chroma collection name for V-JEPA (rerank) vectors. Parallel to vector_collection."""
+
+    rerank_frames_per_segment: int = 16
+    """Frames sampled per segment when rerank is enabled.
+
+    V-JEPA 2 fpc16 expects 16; we sample max(frames_per_segment, this) and feed
+    the same frames to both primary and rerank embedders.
+    """
+
+    rerank_overfetch: int = 5
+    """Pull `top_k * rerank_overfetch` candidates from primary retrieval before reranking."""
+
+    rerank_alpha: float = 0.5
+    """Blend factor for final score: alpha * primary + (1 - alpha) * cohesion. Both terms are min-max normalised within the query, so 0.5 = equal weight."""
+
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     api_cors_origins: tuple[str, ...] = ("*",)

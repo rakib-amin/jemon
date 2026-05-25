@@ -3,12 +3,11 @@
 `ClipEmbedder` wraps a HuggingFace CLIP checkpoint and produces text and
 image embeddings in a shared space. `FakeEmbedder` is deterministic and
 CPU-only — used by the test suite and any environment where downloading a
-model is undesirable.
+model is undesirable. `VJepaEmbedder` wraps Meta V-JEPA 2 for visual-only
+embeddings — `embed_text` raises because V-JEPA has no text encoder.
 
-Adding a new backend (V-JEPA, SigLIP, InternVideo2, etc.) means implementing
-the `Embedder` ABC. V-JEPA produces visual-only embeddings, so its
-`embed_text` would need a learned text adapter or should raise
-NotImplementedError — see docs/architecture.md.
+V-JEPA is intended for the cohesion-rerank path (see `jemon.reranker`),
+not as a standalone retrieval backend.
 """
 
 from __future__ import annotations
@@ -151,10 +150,81 @@ class ClipEmbedder(Embedder):
         return _l2_normalize(mean)
 
 
+class VJepaEmbedder(Embedder):
+    """Meta V-JEPA 2 video encoder. Visual-only — `embed_text` raises.
+
+    Designed for rerank, not text-to-video retrieval. V-JEPA 2 produces a
+    sequence of patch embeddings per clip; we mean-pool to a single
+    `hidden_size`-d vector and L2-normalize.
+    """
+
+    def __init__(self, model_name: str = "facebook/vjepa2-vitl-fpc16-256") -> None:
+        self.model_name = model_name
+        self._model = None
+        self._processor = None
+        self._device = "cpu"
+        self.dim = 1024  # ViT-L hidden size; overwritten on load.
+
+    def _load(self) -> None:
+        if self._model is not None:
+            return
+        try:
+            import torch
+            from transformers import AutoModel, AutoVideoProcessor
+        except ImportError as exc:
+            raise EmbedderError(
+                "torch and transformers are required for VJepaEmbedder. "
+                "Install with `pip install jemon[vjepa]`."
+            ) from exc
+
+        try:
+            self._processor = AutoVideoProcessor.from_pretrained(self.model_name)
+            self._model = AutoModel.from_pretrained(self.model_name)
+        except Exception as exc:
+            raise EmbedderError(
+                f"Failed to load V-JEPA model {self.model_name!r}. "
+                f"If the auto class is missing, upgrade transformers (>=4.46). "
+                f"Underlying error: {exc}"
+            ) from exc
+
+        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._model.to(self._device).eval()
+        cfg = self._model.config
+        self.dim = int(getattr(cfg, "hidden_size", self.dim))
+
+    def embed_text(self, text: str) -> np.ndarray:
+        raise EmbedderError(
+            "V-JEPA has no text encoder; use it as a reranker behind CLIP, "
+            "not for direct text queries."
+        )
+
+    def embed_frames(self, frames: Sequence[Image.Image]) -> np.ndarray:
+        self._load()
+        import torch
+
+        if not frames:
+            raise EmbedderError("Cannot embed zero frames")
+        assert self._model is not None and self._processor is not None
+        try:
+            video = [np.asarray(f.convert("RGB")) for f in frames]
+            inputs = self._processor(videos=[video], return_tensors="pt")
+            inputs = {k: v.to(self._device) for k, v in inputs.items()}
+            with torch.no_grad():
+                outputs = self._model(**inputs)
+            # last_hidden_state: (B, seq_len, D). Mean-pool over sequence.
+            feats = outputs.last_hidden_state.mean(dim=1)
+            vec = feats[0].detach().cpu().numpy().astype(np.float32)
+        except Exception as exc:
+            raise EmbedderError(f"V-JEPA encoding failed: {exc}") from exc
+        return _l2_normalize(vec)
+
+
 def build_embedder(backend: str, model_name: str = "") -> Embedder:
     backend = backend.lower()
     if backend == "fake":
         return FakeEmbedder()
     if backend == "clip":
         return ClipEmbedder(model_name=model_name or "openai/clip-vit-base-patch32")
+    if backend == "vjepa":
+        return VJepaEmbedder(model_name=model_name or "facebook/vjepa2-vitl-fpc16-256")
     raise EmbedderError(f"Unknown embedder backend: {backend!r}")

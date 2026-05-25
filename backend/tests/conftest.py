@@ -24,6 +24,7 @@ def _configure_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     monkeypatch.setenv("JEMON_SEGMENT_SECONDS", "1.0")
     monkeypatch.setenv("JEMON_SEGMENT_STRIDE", "1.0")
     monkeypatch.setenv("JEMON_FRAMES_PER_SEGMENT", "2")
+    monkeypatch.setenv("JEMON_RERANK_FRAMES_PER_SEGMENT", "2")
     monkeypatch.setenv("JEMON_MAX_UPLOAD_MB", "50")
 
     # Force settings + services to rebuild against the new env on every test.

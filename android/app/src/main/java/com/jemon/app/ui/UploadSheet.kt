@@ -73,6 +73,18 @@ fun UploadSheet(
     var confirmCancel by remember { mutableStateOf(false) }
     val isInFlight = state is UploadUiState.Working
 
+    // The VM is Activity-scoped, so its state would survive sheet close/reopen
+    // and the user would see the previous Done/Failed state on next open.
+    // Reset on every dismiss path so the next open lands on the picker.
+    val dismissAndReset: () -> Unit = {
+        vm.reset()
+        onDismiss()
+    }
+    val searchNowAndReset: () -> Unit = {
+        vm.reset()
+        onSearchNow()
+    }
+
     val pickVideo = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
@@ -85,7 +97,7 @@ fun UploadSheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            if (isInFlight) confirmCancel = true else onDismiss()
+            if (isInFlight) confirmCancel = true else dismissAndReset()
         },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -103,10 +115,11 @@ fun UploadSheet(
                 modifier = Modifier.padding(top = sp.sm),
             )
 
+            val crossfadeMs = JemonTheme.motion.uploadCrossfadeMs
             AnimatedContent(
                 targetState = state,
                 transitionSpec = {
-                    val mo = JemonTheme.motion.uploadCrossfadeMs
+                    val mo = crossfadeMs
                     (fadeIn(tween(mo)) + slideInVertically(tween(mo)) { it / 8 })
                         .togetherWith(fadeOut(tween(mo)))
                 },
@@ -120,16 +133,13 @@ fun UploadSheet(
                     is UploadUiState.Working -> UploadProgressContent(label = current.label)
                     is UploadUiState.Done -> UploadDoneContent(
                         segmentCount = current.segmentCount,
-                        onSearchNow = {
-                            onDismiss()
-                            onSearchNow()
-                        },
-                        onDone = onDismiss,
+                        onSearchNow = searchNowAndReset,
+                        onDone = dismissAndReset,
                     )
                     is UploadUiState.Failed -> UploadFailedContent(
                         message = current.message,
                         onRetry = { pickVideo.launch(arrayOf("video/*")) },
-                        onClose = onDismiss,
+                        onClose = dismissAndReset,
                     )
                 }
             }
@@ -144,7 +154,7 @@ fun UploadSheet(
             confirmButton = {
                 TextButton(onClick = {
                     confirmCancel = false
-                    onDismiss()
+                    dismissAndReset()
                 }) { Text("Cancel upload") }
             },
             dismissButton = {

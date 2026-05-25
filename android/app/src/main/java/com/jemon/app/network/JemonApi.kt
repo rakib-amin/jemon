@@ -33,6 +33,12 @@ interface JemonApi {
     @POST("search")
     suspend fun search(@Body request: SearchRequestDto): SearchResponseDto
 
+    @POST("search/by-clip")
+    suspend fun searchByClip(@Body request: SearchByClipRequestDto): SearchByClipResponseDto
+
+    @POST("search/judgement")
+    suspend fun recordJudgement(@Body request: JudgementRequestDto): JudgementResponseDto
+
     @GET("videos/{id}/segments")
     suspend fun listSegments(@Path("id") id: String): SegmentListDto
 }

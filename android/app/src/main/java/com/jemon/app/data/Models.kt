@@ -49,3 +49,21 @@ data class Segment(
     val endMs: Long,
     val thumbnailUrl: String?,
 )
+
+/** Two-sided result of /search/by-clip. */
+data class CompareResults(
+    val queryVideoId: String,
+    val queryStartMs: Long,
+    val queryEndMs: Long,
+    val clipHits: List<SearchHit>,
+    val vjepaHits: List<SearchHit>,
+    val vjepaAvailable: Boolean,
+)
+
+/** Winner the user picked in the side-by-side comparison. */
+enum class JudgementWinner(val wire: String) {
+    CLIP("clip"),
+    VJEPA("vjepa"),
+    TIE("tie"),
+    NEITHER("neither"),
+}

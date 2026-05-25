@@ -41,15 +41,26 @@ def index_video(
     embedder: Embedder,
     vector_store: VectorStore,
     thumbnails_dir: Path,
+    rerank_embedder: Embedder | None = None,
+    rerank_vector_store: VectorStore | None = None,
 ) -> IndexResult:
     """Index a video file end-to-end.
+
+    When `rerank_embedder` and `rerank_vector_store` are supplied, each
+    segment is embedded twice (with the primary embedder and the rerank
+    embedder) and stored in two parallel collections keyed by the same
+    `video_id:segment_index`. Frame sampling is shared: we sample
+    `max(frames_per_segment, rerank_frames_per_segment)` frames once and
+    feed them to both embedders.
 
     Raises:
         SegmentationError: if ffprobe/ffmpeg fail. Indexing has not started.
         ValueError: on programmer error in config.
 
-    Embedder failures on individual segments are logged and counted but do
-    not abort the run, so a corrupt frame doesn't lose the rest of the video.
+    Primary embedder failures on a segment skip that segment entirely.
+    Rerank embedder failures only skip that segment from the rerank store —
+    the primary index still records it, so search degrades gracefully to
+    primary-only ordering for those rows.
     """
     info: VideoInfo = probe(video_path)
     if info.duration <= 0:
@@ -67,11 +78,18 @@ def index_video(
 
     # Clear any prior indexing for this video so re-indexing is idempotent.
     vector_store.delete_video(video_id)
+    if rerank_vector_store is not None:
+        rerank_vector_store.delete_video(video_id)
+
+    frames_per_segment = settings.frames_per_segment
+    if rerank_embedder is not None:
+        frames_per_segment = max(frames_per_segment, settings.rerank_frames_per_segment)
 
     segment_indices: list[int] = []
     embeddings = []
     starts: list[float] = []
     ends: list[float] = []
+    rerank_vecs_by_idx: dict[int, "object"] = {}
     failed = 0
 
     for segment in iter_segments(
@@ -79,7 +97,7 @@ def index_video(
         info.duration,
         settings.segment_seconds,
         settings.segment_stride,
-        settings.frames_per_segment,
+        frames_per_segment,
     ):
         try:
             vec = embedder.embed_frames(segment.frames)
@@ -95,6 +113,15 @@ def index_video(
         starts.append(segment.start)
         ends.append(segment.end)
 
+        if rerank_embedder is not None:
+            try:
+                rerank_vecs_by_idx[segment.index] = rerank_embedder.embed_frames(segment.frames)
+            except EmbedderError as exc:
+                log.warning(
+                    "rerank embedder failed for %s segment %d: %s",
+                    video_id, segment.index, exc,
+                )
+
     if segment_indices:
         vector_store.upsert_segments(
             video_id=video_id,
@@ -102,6 +129,25 @@ def index_video(
             embeddings=embeddings,
             starts=starts,
             ends=ends,
+        )
+
+    if rerank_vector_store is not None and rerank_vecs_by_idx:
+        r_idx: list[int] = []
+        r_embs = []
+        r_starts: list[float] = []
+        r_ends: list[float] = []
+        for pos, idx in enumerate(segment_indices):
+            if idx in rerank_vecs_by_idx:
+                r_idx.append(idx)
+                r_embs.append(rerank_vecs_by_idx[idx])
+                r_starts.append(starts[pos])
+                r_ends.append(ends[pos])
+        rerank_vector_store.upsert_segments(
+            video_id=video_id,
+            segment_indices=r_idx,
+            embeddings=r_embs,
+            starts=r_starts,
+            ends=r_ends,
         )
 
     return IndexResult(

@@ -15,6 +15,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val VIDEO_DETAIL = "video/{videoId}"
     const val PLAYER = "player/{streamUrl}/{startMs}/{endMs}/{title}/{score}"
+    const val COMPARE = "compare/{videoId}/{startMs}/{endMs}"
 
     fun videoDetail(videoId: String): String = "video/$videoId"
 
@@ -24,6 +25,9 @@ object Routes {
         val scoreArg = score?.toString() ?: "-1"
         return "player/$encStream/$startMs/$endMs/$encTitle/$scoreArg"
     }
+
+    fun compare(videoId: String, startMs: Long, endMs: Long): String =
+        "compare/$videoId/$startMs/$endMs"
 }
 
 @Composable
@@ -86,7 +90,40 @@ fun JemonNavHost(app: JemonApp) {
                         ),
                     )
                 },
+                onCompareSegment = { segment ->
+                    nav.navigate(Routes.compare(segment.videoId, segment.startMs, segment.endMs))
+                },
                 onDeleted = { nav.popBackStack() },
+            )
+        }
+        composable(
+            Routes.COMPARE,
+            arguments = listOf(
+                navArgument("videoId") { type = NavType.StringType },
+                navArgument("startMs") { type = NavType.LongType },
+                navArgument("endMs") { type = NavType.LongType },
+            ),
+        ) { entry ->
+            val vid = entry.arguments?.getString("videoId").orEmpty()
+            val startMs = entry.arguments?.getLong("startMs") ?: 0L
+            val endMs = entry.arguments?.getLong("endMs") ?: 0L
+            CompareScreen(
+                videoId = vid,
+                startMs = startMs,
+                endMs = endMs,
+                repository = app.repository,
+                onBack = { nav.popBackStack() },
+                onHitClick = { hit ->
+                    nav.navigate(
+                        Routes.player(
+                            streamUrl = hit.streamUrl,
+                            startMs = hit.startMs,
+                            endMs = hit.endMs,
+                            title = hit.videoTitle,
+                            score = hit.score,
+                        ),
+                    )
+                },
             )
         }
         composable(

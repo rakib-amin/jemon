@@ -15,6 +15,7 @@ from .db import JobStatus, Video, get_sessionmaker
 from .embedder import Embedder, build_embedder
 from .errors import EmbedderError, SegmentationError
 from .pipeline import index_video
+from .reranker import Reranker, build_reranker
 from .vectors import VectorStore
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,9 @@ class AppContext:
     settings: Settings
     embedder: Embedder
     vector_store: VectorStore
+    rerank_embedder: Embedder | None = None
+    rerank_vector_store: VectorStore | None = None
+    reranker: Reranker | None = None
 
 
 _context: AppContext | None = None
@@ -34,10 +38,23 @@ def get_context() -> AppContext:
     global _context
     if _context is None:
         s = get_settings()
+        rerank_emb: Embedder | None = None
+        rerank_vs: VectorStore | None = None
+        reranker: Reranker | None = None
+        if s.rerank_backend != "none":
+            rerank_emb = build_embedder(
+                s.rerank_backend,
+                s.vjepa_model_name if s.rerank_backend == "vjepa" else "",
+            )
+            rerank_vs = VectorStore(s.chroma_dir, s.rerank_collection)
+            reranker = build_reranker(s.rerank_backend, rerank_vs)
         _context = AppContext(
             settings=s,
             embedder=build_embedder(s.embedder_backend, s.clip_model_name),
             vector_store=VectorStore(s.chroma_dir, s.vector_collection),
+            rerank_embedder=rerank_emb,
+            rerank_vector_store=rerank_vs,
+            reranker=reranker,
         )
     return _context
 
@@ -148,6 +165,8 @@ async def _process_one(video_id: str) -> None:
                 embedder=ctx.embedder,
                 vector_store=ctx.vector_store,
                 thumbnails_dir=ctx.settings.thumbnails_dir,
+                rerank_embedder=ctx.rerank_embedder,
+                rerank_vector_store=ctx.rerank_vector_store,
             )
         except SegmentationError as exc:
             return False, f"segmentation failed: {exc}", 0.0, 0, None

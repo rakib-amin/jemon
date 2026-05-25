@@ -6,6 +6,11 @@ __pycache__/
 # C extensions
 *.so
 
+# custom
+scripts/sync_android.sh
+.claude/
+CLAUDE.md
+
 # Distribution / packaging
 .Python
 build/

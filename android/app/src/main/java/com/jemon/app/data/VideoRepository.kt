@@ -4,6 +4,9 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.jemon.app.network.ApiClientFactory
 import com.jemon.app.network.JemonApi
+import com.jemon.app.network.JudgementRequestDto
+import com.jemon.app.network.SearchByClipRequestDto
+import com.jemon.app.network.SearchHitDto
 import com.jemon.app.network.SearchRequestDto
 import com.jemon.app.network.VideoDto
 import kotlinx.coroutines.delay
@@ -52,6 +55,64 @@ class VideoRepository(
             },
         )
     }
+
+    suspend fun compareByClip(
+        videoId: String,
+        startMs: Long,
+        endMs: Long,
+        topK: Int = 10,
+    ): CompareResults {
+        val resp = api().searchByClip(
+            SearchByClipRequestDto(
+                videoId = videoId,
+                start = startMs / 1000.0,
+                end = endMs / 1000.0,
+                topK = topK,
+            ),
+        )
+        return CompareResults(
+            queryVideoId = resp.queryVideoId,
+            queryStartMs = (resp.queryStart * 1000).toLong(),
+            queryEndMs = (resp.queryEnd * 1000).toLong(),
+            clipHits = resp.clipHits.map { it.toDomain() },
+            vjepaHits = resp.vjepaHits.map { it.toDomain() },
+            vjepaAvailable = resp.vjepaAvailable,
+        )
+    }
+
+    suspend fun recordJudgement(
+        queryVideoId: String,
+        queryStartMs: Long,
+        queryEndMs: Long,
+        winner: JudgementWinner,
+        shownClipHits: List<String>,
+        shownVjepaHits: List<String>,
+        note: String? = null,
+    ): Int {
+        val resp = api().recordJudgement(
+            JudgementRequestDto(
+                queryVideoId = queryVideoId,
+                queryStart = queryStartMs / 1000.0,
+                queryEnd = queryEndMs / 1000.0,
+                winner = winner.wire,
+                shownClipHits = shownClipHits,
+                shownVjepaHits = shownVjepaHits,
+                note = note,
+            ),
+        )
+        return resp.judgementCount
+    }
+
+    private fun SearchHitDto.toDomain(): SearchHit = SearchHit(
+        videoId = videoId,
+        videoTitle = videoTitle.ifBlank { videoId },
+        segmentIndex = segmentIndex,
+        startMs = (start * 1000).toLong(),
+        endMs = (end * 1000).toLong(),
+        score = score,
+        thumbnailUrl = thumbnailUrl,
+        streamUrl = streamUrl,
+    )
 
     suspend fun listSegments(videoId: String): List<Segment> {
         val resp = api().listSegments(videoId)
